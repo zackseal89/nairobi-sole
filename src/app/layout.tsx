@@ -4,6 +4,7 @@ import { CartProvider } from '@/lib/cart-context';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import CartDrawer from '@/components/CartDrawer';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 export const metadata: Metadata = {
   title: 'Nairobi Sole — Kenya\'s Premium Sneaker Destination',
@@ -21,7 +22,9 @@ export default function RootLayout({
       <body>
         <CartProvider>
           <Header />
-          {children}
+          <ErrorBoundary>
+            {children}
+          </ErrorBoundary>
           <Footer />
           <CartDrawer />
         </CartProvider>

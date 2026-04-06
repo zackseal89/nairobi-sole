@@ -3,42 +3,58 @@
 import { useState, useMemo } from 'react';
 import ProductCard from '@/components/ProductCard';
 import styles from './shop.module.css';
-import { type Product, brands, categories, priceRanges } from '@/lib/mock-data';
+import { ShopifyProduct } from '@/lib/shopify';
 
 interface ClientShopGridProps {
-  products: Product[];
+  products: ShopifyProduct[];
+  vendors: string[];
+  collections: Array<{ id: string; title: string; handle: string }>;
 }
 
-export default function ClientShopGrid({ products: initialProducts }: ClientShopGridProps) {
+const priceRanges = [
+  { label: 'Under KES 15,000', min: 0, max: 15000 },
+  { label: 'KES 15,000 — 25,000', min: 15000, max: 25000 },
+  { label: 'Over KES 25,000', min: 25000, max: Infinity },
+];
+
+export default function ClientShopGrid({ products: initialProducts, vendors, collections }: ClientShopGridProps) {
   const [selectedBrand, setSelectedBrand] = useState<string>('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [selectedCollection, setSelectedCollection] = useState<string>('');
   const [selectedPriceRange, setSelectedPriceRange] = useState<number>(-1);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // We map the incoming Shopify tag "isNew" dynamically below, but the filtering is based on the Product interface.
   const filtered = useMemo(() => {
-    let result: Product[] = [...initialProducts];
+    let result = [...initialProducts];
     if (selectedBrand) {
-      // Allow case-insensitive or close matches since Shopify vendor might vary
-      result = result.filter(p => p.brand.toLowerCase() === selectedBrand.toLowerCase());
+      result = result.filter(p => p.vendor.toLowerCase() === selectedBrand.toLowerCase());
     }
-    if (selectedCategory) {
-      result = result.filter(p => p.category === selectedCategory);
+    if (selectedCollection) {
+      // Since we don't have a direct map of product -> collection in this fetch,
+      // we'll check if the collection title/handle appears in product tags or productType.
+      // In a real production app, you might fetch products by collection.
+      const coll = selectedCollection.toLowerCase();
+      result = result.filter(p =>
+        p.tags.some(t => t.toLowerCase() === coll) ||
+        p.productType.toLowerCase() === coll
+      );
     }
     if (selectedPriceRange >= 0) {
       const range = priceRanges[selectedPriceRange];
-      result = result.filter(p => p.price >= range.min && p.price < range.max);
+      result = result.filter(p => {
+        const price = parseFloat(p.priceRange.minVariantPrice.amount);
+        return price >= range.min && price < range.max;
+      });
     }
     return result;
-  }, [initialProducts, selectedBrand, selectedCategory, selectedPriceRange]);
+  }, [initialProducts, selectedBrand, selectedCollection, selectedPriceRange]);
 
   const clearFilters = () => {
     setSelectedBrand('');
-    setSelectedCategory('');
+    setSelectedCollection('');
     setSelectedPriceRange(-1);
   };
 
-  const hasFilters = selectedBrand || selectedCategory || selectedPriceRange >= 0;
+  const hasFilters = selectedBrand || selectedCollection || selectedPriceRange >= 0;
 
   return (
     <main className={styles.page}>
@@ -73,7 +89,7 @@ export default function ClientShopGrid({ products: initialProducts }: ClientShop
         <div className={styles.filterGroup}>
           <h3 className={styles.filterLabel}>Brand</h3>
           <div className={styles.filterOptions}>
-            {brands.map(brand => (
+            {vendors.map(brand => (
               <button
                 key={brand}
                 className={`${styles.filterChip} ${selectedBrand === brand ? styles.filterChipActive : ''}`}
@@ -86,15 +102,15 @@ export default function ClientShopGrid({ products: initialProducts }: ClientShop
         </div>
 
         <div className={styles.filterGroup}>
-          <h3 className={styles.filterLabel}>Category</h3>
+          <h3 className={styles.filterLabel}>Collection</h3>
           <div className={styles.filterOptions}>
-            {categories.map(cat => (
+            {collections.map(coll => (
               <button
-                key={cat}
-                className={`${styles.filterChip} ${selectedCategory === cat ? styles.filterChipActive : ''}`}
-                onClick={() => setSelectedCategory(selectedCategory === cat ? '' : cat)}
+                key={coll.id}
+                className={`${styles.filterChip} ${selectedCollection === coll.handle ? styles.filterChipActive : ''}`}
+                onClick={() => setSelectedCollection(selectedCollection === coll.handle ? '' : coll.handle)}
               >
-                {cat}
+                {coll.title}
               </button>
             ))}
           </div>

@@ -2,41 +2,54 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { Product, formatPrice } from '@/lib/mock-data';
+import { ShopifyProduct, formatPrice } from '@/lib/shopify';
 import { useCart } from '@/lib/cart-context';
 import styles from './ProductCard.module.css';
 
 interface ProductCardProps {
-  product: Product;
+  product: ShopifyProduct;
 }
 
 export default function ProductCard({ product }: ProductCardProps) {
   const { addItem } = useCart();
 
-  const firstAvailableSize = product.sizes.find(s => s.available);
+  const firstVariant = product.variants.edges[0]?.node;
+  const firstAvailableVariant = product.variants.edges.find(v => v.node.availableForSale)?.node;
+
+  const price = product.priceRange.minVariantPrice.amount;
+  const currency = product.priceRange.minVariantPrice.currencyCode;
+  const compareAtPrice = product.compareAtPriceRange?.minVariantPrice?.amount;
+
+  const isNew = product.tags.includes('new-drop') || product.tags.includes('new');
+  const isLimited = product.tags.includes('limited') || product.tags.includes('limited-edition');
 
   const handleQuickAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (firstAvailableSize) {
-      addItem(product, firstAvailableSize.size);
+    if (firstAvailableVariant) {
+      addItem(firstAvailableVariant.id);
+    } else if (firstVariant) {
+      addItem(firstVariant.id);
     }
   };
+
+  const imageUrl = product.images.edges[0]?.node.url || '/placeholder.png';
+  const altImageUrl = product.images.edges[1]?.node.url;
 
   return (
     <Link href={`/product/${product.handle}`} className={styles.card}>
       <div className={styles.imageWrap}>
         <Image
-          src={product.images[0]}
+          src={imageUrl}
           alt={product.title}
           fill
           sizes="(max-width: 768px) 50vw, 33vw"
           className={styles.image}
           loading="lazy"
         />
-        {product.images[1] && (
+        {altImageUrl && (
           <Image
-            src={product.images[1]}
+            src={altImageUrl}
             alt={`${product.title} alternate`}
             fill
             sizes="(max-width: 768px) 50vw, 33vw"
@@ -45,28 +58,32 @@ export default function ProductCard({ product }: ProductCardProps) {
           />
         )}
         <div className={styles.badges}>
-          {product.isNew && <span className={`${styles.badge} ${styles.badgeNew}`}>New</span>}
-          {product.category === 'limited' && (
+          {isNew && <span className={`${styles.badge} ${styles.badgeNew}`}>New</span>}
+          {isLimited && (
             <span className={`${styles.badge} ${styles.badgeLimited}`}>Limited</span>
           )}
-          {product.compareAtPrice && (
+          {compareAtPrice && parseFloat(compareAtPrice) > parseFloat(price) && (
             <span className={`${styles.badge} ${styles.badgeSale}`}>Sale</span>
           )}
         </div>
       </div>
       <div className={styles.info}>
-        <span className={styles.brand}>{product.brand}</span>
+        <span className={styles.brand}>{product.vendor}</span>
         <h3 className={styles.title}>{product.title}</h3>
         <div className={styles.priceRow}>
-          <span className={styles.price}>{formatPrice(product.price)}</span>
-          {product.compareAtPrice && (
+          <span className={styles.price}>{formatPrice(price, currency)}</span>
+          {compareAtPrice && parseFloat(compareAtPrice) > parseFloat(price) && (
             <span className={styles.comparePrice}>
-              {formatPrice(product.compareAtPrice)}
+              {formatPrice(compareAtPrice, currency)}
             </span>
           )}
         </div>
-        <button className={styles.addBtn} onClick={handleQuickAdd}>
-          Quick Add
+        <button
+          className={styles.addBtn}
+          onClick={handleQuickAdd}
+          disabled={!firstAvailableVariant}
+        >
+          {firstAvailableVariant ? 'Quick Add' : 'Sold Out'}
         </button>
       </div>
     </Link>

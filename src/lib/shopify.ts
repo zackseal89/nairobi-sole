@@ -1,108 +1,82 @@
-import { type Product, products as mockProducts } from './mock-data';
 
 const SHOPIFY_API_VERSION = '2025-01';
 
-// Standard care guide from mock-data
-const standardCare = [
-  'Remove laces and insoles before cleaning',
-  'Use a soft brush with mild soap and warm water',
-  'Air dry at room temperature — never use direct heat',
-  'Store in a cool, dry place away from direct sunlight',
-  'Use shoe trees to maintain shape',
-];
+export interface ShopifyImage {
+  url: string;
+  altText: string | null;
+}
 
-export function adaptShopifyToMock(shopifyProduct: any): Product {
-  const node = shopifyProduct.node || shopifyProduct;
-  
-  // If it's already an adapted Product, return it
-  if (node.price !== undefined && node.handle !== undefined && !node.priceRange) {
-    return node as Product;
-  }
+export interface ShopifyMoney {
+  amount: string;
+  currencyCode: string;
+}
 
-  // Try to determine category from tags or productType
-  let category: 'lifestyle' | 'performance' | 'limited' = 'lifestyle';
-  const lowercaseTags = node.tags?.map((t: string) => t.toLowerCase()) || [];
-  if (lowercaseTags.includes('performance') || lowercaseTags.includes('running')) {
-    category = 'performance';
-  } else if (lowercaseTags.includes('limited') || lowercaseTags.includes('limited-edition')) {
-    category = 'limited';
-  }
-
-  const isNew = lowercaseTags.includes('new-drop') || lowercaseTags.includes('new');
-
-  return {
-    id: node.id,
-    handle: node.handle,
-    title: node.title,
-    brand: node.vendor || 'Nairobi Sole',
-    price: parseFloat(node.priceRange?.minVariantPrice?.amount || '0'),
-    compareAtPrice: node.compareAtPriceRange?.minVariantPrice?.amount
-      ? parseFloat(node.compareAtPriceRange.minVariantPrice.amount)
-      : undefined,
-    currency: node.priceRange?.minVariantPrice?.currencyCode || 'KES',
-    category,
-    sizes: node.variants?.edges?.map((v: any) => ({
-      size: v.node.title !== 'Default Title' ? v.node.title : 'One Size',
-      available: v.node.availableForSale,
-      variantId: v.node.id,
-    })) || node.sizes || [],
-    images: node.images?.edges?.map((img: any) => img.node.url) || node.images || [],
-    description: node.description,
-    careGuide: node.careGuide || standardCare,
-    tags: node.tags || [],
-    isNew,
-  };
+export interface ShopifyVariant {
+  id: string;
+  title: string;
+  availableForSale: boolean;
+  price: ShopifyMoney;
+  compareAtPrice?: ShopifyMoney | null;
+  selectedOptions: Array<{
+    name: string;
+    value: string;
+  }>;
 }
 
 export interface ShopifyProduct {
-  node: {
-    id: string;
-    title: string;
-    description: string;
-    handle: string;
-    vendor: string;
-    tags: string[];
-    priceRange: {
-      minVariantPrice: {
-        amount: string;
-        currencyCode: string;
-      };
+  id: string;
+  title: string;
+  description: string;
+  handle: string;
+  vendor: string;
+  tags: string[];
+  productType: string;
+  priceRange: {
+    minVariantPrice: ShopifyMoney;
+    maxVariantPrice: ShopifyMoney;
+  };
+  compareAtPriceRange: {
+    minVariantPrice: ShopifyMoney;
+    maxVariantPrice: ShopifyMoney;
+  };
+  images: {
+    edges: Array<{ node: ShopifyImage }>;
+  };
+  variants: {
+    edges: Array<{ node: ShopifyVariant }>;
+  };
+  options: Array<{
+    name: string;
+    values: string[];
+  }>;
+}
+
+export interface ShopifyCartLine {
+  id: string;
+  quantity: number;
+  merchandise: ShopifyVariant & {
+    product: Pick<ShopifyProduct, 'id' | 'title' | 'handle' | 'vendor'> & {
+      images: { edges: Array<{ node: ShopifyImage }> };
     };
-    compareAtPriceRange?: {
-      minVariantPrice: {
-        amount: string;
-        currencyCode: string;
-      };
-    };
-    images: {
-      edges: Array<{
-        node: {
-          url: string;
-          altText: string | null;
-        };
-      }>;
-    };
-    variants: {
-      edges: Array<{
-        node: {
-          id: string;
-          title: string;
-          price: {
-            amount: string;
-            currencyCode: string;
-          };
-          availableForSale: boolean;
-          selectedOptions: Array<{
-            name: string;
-            value: string;
-          }>;
-        };
-      }>;
-    };
-    options: Array<{
-      name: string;
-      values: string[];
-    }>;
+  };
+  cost: {
+    totalAmount: ShopifyMoney;
+    subtotalAmount: ShopifyMoney;
+  };
+}
+
+export interface ShopifyCart {
+  id: string;
+  checkoutUrl: string;
+  totalQuantity: number;
+  lines: {
+    edges: Array<{ node: ShopifyCartLine }>;
+  };
+  cost: {
+    subtotalAmount: ShopifyMoney;
+    totalAmount: ShopifyMoney;
+    totalTaxAmount: ShopifyMoney | null;
+    totalDutyAmount: ShopifyMoney | null;
   };
 }
 
@@ -110,11 +84,11 @@ export async function storefrontApiRequest(
   query: string,
   variables: Record<string, unknown> = {},
 ) {
-  const domain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN || 'qre0am-24.myshopify.com';
+  const domain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN;
   const token = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN || process.env.SHOPIFY_STOREFRONT_ACCESS_TOKEN;
   
-  if (!token) {
-    console.warn("⚠️ [Shopify API] Missing Storefront Access Token. Falling back to mock data.");
+  if (!domain || !token) {
+    console.error("❌ [Shopify API] Missing environment variables: NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN or NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN.");
     return null;
   }
 
@@ -125,7 +99,7 @@ export async function storefrontApiRequest(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Shopify-Storefront-Access-Token': token || '',
+        'X-Shopify-Storefront-Access-Token': token,
       },
       body: JSON.stringify({ query, variables }),
       // Next.js specific caching configuration for App Router
@@ -133,13 +107,13 @@ export async function storefrontApiRequest(
     });
 
     if (!response.ok) {
-      console.warn(`⚠️ [Shopify API] HTTP error! status: ${response.status}. Falling back to mock data.`);
+      console.error(`❌ [Shopify API] HTTP error! status: ${response.status}`);
       return null;
     }
 
     const data = await response.json();
     if (data.errors) {
-      console.warn(`⚠️ [Shopify API] GraphQL error. Falling back to mock data.`);
+      console.error(`❌ [Shopify API] GraphQL error:`, JSON.stringify(data.errors, null, 2));
       return null;
     }
     return data;
@@ -149,7 +123,33 @@ export async function storefrontApiRequest(
   }
 }
 
-// ── Product queries ──
+// ── Queries & Mutations ──
+
+const COLLECTIONS_QUERY = `
+  query GetCollections($first: Int!) {
+    collections(first: $first) {
+      edges {
+        node {
+          id
+          title
+          handle
+        }
+      }
+    }
+  }
+`;
+
+const VENDORS_QUERY = `
+  query GetVendors($first: Int!) {
+    products(first: $first) {
+      edges {
+        node {
+          vendor
+        }
+      }
+    }
+  }
+`;
 
 const PRODUCTS_QUERY = `
   query GetProducts($first: Int!, $query: String) {
@@ -162,14 +162,23 @@ const PRODUCTS_QUERY = `
           handle
           vendor
           tags
+          productType
           priceRange {
             minVariantPrice {
+              amount
+              currencyCode
+            }
+            maxVariantPrice {
               amount
               currencyCode
             }
           }
           compareAtPriceRange {
             minVariantPrice {
+              amount
+              currencyCode
+            }
+            maxVariantPrice {
               amount
               currencyCode
             }
@@ -218,14 +227,23 @@ const PRODUCT_BY_HANDLE_QUERY = `
       handle
       vendor
       tags
+      productType
       priceRange {
         minVariantPrice {
+          amount
+          currencyCode
+        }
+        maxVariantPrice {
           amount
           currencyCode
         }
       }
       compareAtPriceRange {
         minVariantPrice {
+          amount
+          currencyCode
+        }
+        maxVariantPrice {
           amount
           currencyCode
         }
@@ -266,33 +284,105 @@ const PRODUCT_BY_HANDLE_QUERY = `
 export async function fetchProducts(
   first = 50,
   query?: string,
-): Promise<ShopifyProduct[]> {
+): Promise<Array<{ node: ShopifyProduct }>> {
   const data = await storefrontApiRequest(PRODUCTS_QUERY, { first, query });
-  if (!data?.data?.products?.edges) {
-    return mockProducts.map(p => ({ node: p as any }));
-  }
-  return data.data.products.edges;
+  return data?.data?.products?.edges || [];
 }
 
-export async function fetchProductByHandle(handle: string) {
+export async function fetchProductByHandle(handle: string): Promise<ShopifyProduct | null> {
   const data = await storefrontApiRequest(PRODUCT_BY_HANDLE_QUERY, { handle });
-  if (!data?.data?.productByHandle) {
-    return mockProducts.find(p => p.handle === handle) || null;
-  }
-  return data.data.productByHandle;
+  return data?.data?.productByHandle || null;
 }
 
-// ── Checkout mutations ──
+export async function fetchCollections(first = 20) {
+  const data = await storefrontApiRequest(COLLECTIONS_QUERY, { first });
+  return data?.data?.collections?.edges.map((e: any) => e.node) || [];
+}
 
-const CHECKOUT_CREATE_MUTATION = `
-  mutation checkoutCreate($input: CheckoutCreateInput!) {
-    checkoutCreate(input: $input) {
-      checkout {
+export async function fetchVendors(first = 250) {
+  const data = await storefrontApiRequest(VENDORS_QUERY, { first });
+  const products = data?.data?.products?.edges || [];
+  const vendors = new Set<string>();
+  products.forEach((p: any) => {
+    if (p.node.vendor) vendors.add(p.node.vendor);
+  });
+  return Array.from(vendors).sort();
+}
+
+// ── Cart mutations ──
+
+const CART_FIELDS = `
+  id
+  checkoutUrl
+  totalQuantity
+  lines(first: 100) {
+    edges {
+      node {
         id
-        webUrl
+        quantity
+        merchandise {
+          ... on ProductVariant {
+            id
+            title
+            price {
+              amount
+              currencyCode
+            }
+            product {
+              id
+              title
+              handle
+              vendor
+              images(first: 1) {
+                edges {
+                  node {
+                    url
+                  }
+                }
+              }
+            }
+          }
+        }
+        cost {
+          totalAmount {
+            amount
+            currencyCode
+          }
+          subtotalAmount {
+            amount
+            currencyCode
+          }
+        }
       }
-      checkoutUserErrors {
-        code
+    }
+  }
+  cost {
+    subtotalAmount {
+      amount
+      currencyCode
+    }
+    totalAmount {
+      amount
+      currencyCode
+    }
+    totalTaxAmount {
+      amount
+      currencyCode
+    }
+    totalDutyAmount {
+      amount
+      currencyCode
+    }
+  }
+`;
+
+const CART_CREATE_MUTATION = `
+  mutation cartCreate($input: CartInput) {
+    cartCreate(input: $input) {
+      cart {
+        ${CART_FIELDS}
+      }
+      userErrors {
         field
         message
       }
@@ -300,20 +390,181 @@ const CHECKOUT_CREATE_MUTATION = `
   }
 `;
 
-export async function createCheckout(items: Array<{ variantId: string; quantity: number }>) {
-  const lineItems = items.map(item => ({
-    variantId: item.variantId,
-    quantity: item.quantity,
-  }));
-
-  const data = await storefrontApiRequest(CHECKOUT_CREATE_MUTATION, {
-    input: { lineItems },
-  });
-
-  if (data.data?.checkoutCreate?.checkoutUserErrors?.length > 0) {
-    const error = data.data.checkoutCreate.checkoutUserErrors[0].message;
-    throw new Error(`Checkout Error: ${error}`);
+const CART_QUERY = `
+  query getCart($cartId: ID!) {
+    cart(id: $cartId) {
+      ${CART_FIELDS}
+    }
   }
+`;
 
-  return data?.data?.checkoutCreate?.checkout?.webUrl;
+const CART_LINES_ADD_MUTATION = `
+  mutation cartLinesAdd($cartId: ID!, $lines: [CartLineInput!]!) {
+    cartLinesAdd(cartId: $cartId, lines: $lines) {
+      cart {
+        ${CART_FIELDS}
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CART_LINES_UPDATE_MUTATION = `
+  mutation cartLinesUpdate($cartId: ID!, $lines: [CartLineUpdateInput!]!) {
+    cartLinesUpdate(cartId: $cartId, lines: $lines) {
+      cart {
+        ${CART_FIELDS}
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CART_LINES_REMOVE_MUTATION = `
+  mutation cartLinesRemove($cartId: ID!, $lineIds: [ID!]!) {
+    cartLinesRemove(cartId: $cartId, lineIds: $lineIds) {
+      cart {
+        ${CART_FIELDS}
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }
+`;
+
+export async function createCart(lines: Array<{ variantId: string; quantity: number }>): Promise<ShopifyCart | null> {
+  const data = await storefrontApiRequest(CART_CREATE_MUTATION, {
+    input: {
+      lines: lines.map(line => ({
+        merchandiseId: line.variantId,
+        quantity: line.quantity,
+      })),
+    },
+  });
+  return data?.data?.cartCreate?.cart || null;
+}
+
+export async function getCart(cartId: string): Promise<ShopifyCart | null> {
+  const data = await storefrontApiRequest(CART_QUERY, { cartId });
+  return data?.data?.cart || null;
+}
+
+export async function addToCart(cartId: string, lines: Array<{ variantId: string; quantity: number }>): Promise<ShopifyCart | null> {
+  const data = await storefrontApiRequest(CART_LINES_ADD_MUTATION, {
+    cartId,
+    lines: lines.map(line => ({
+      merchandiseId: line.variantId,
+      quantity: line.quantity,
+    })),
+  });
+  return data?.data?.cartLinesAdd?.cart || null;
+}
+
+export async function updateCartLines(cartId: string, lines: Array<{ id: string; quantity: number }>): Promise<ShopifyCart | null> {
+  const data = await storefrontApiRequest(CART_LINES_UPDATE_MUTATION, {
+    cartId,
+    lines,
+  });
+  return data?.data?.cartLinesUpdate?.cart || null;
+}
+
+export async function removeFromCart(cartId: string, lineIds: string[]): Promise<ShopifyCart | null> {
+  const data = await storefrontApiRequest(CART_LINES_REMOVE_MUTATION, {
+    cartId,
+    lineIds,
+  });
+  return data?.data?.cartLinesRemove?.cart || null;
+}
+
+// ── Search ──
+
+const SEARCH_PRODUCTS_QUERY = `
+  query SearchProducts($query: String!, $first: Int!) {
+    search(query: $query, first: $first, types: PRODUCT) {
+      edges {
+        node {
+          ... on Product {
+            id
+            title
+            description
+            handle
+            vendor
+            tags
+            productType
+            priceRange {
+              minVariantPrice {
+                amount
+                currencyCode
+              }
+              maxVariantPrice {
+                amount
+                currencyCode
+              }
+            }
+            compareAtPriceRange {
+              minVariantPrice {
+                amount
+                currencyCode
+              }
+              maxVariantPrice {
+                amount
+                currencyCode
+              }
+            }
+            images(first: 5) {
+              edges {
+                node {
+                  url
+                  altText
+                }
+              }
+            }
+            variants(first: 10) {
+              edges {
+                node {
+                  id
+                  title
+                  price {
+                    amount
+                    currencyCode
+                  }
+                  availableForSale
+                  selectedOptions {
+                    name
+                    value
+                  }
+                }
+              }
+            }
+            options {
+              name
+              values
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+export async function searchProducts(query: string, first = 24): Promise<Array<{ node: ShopifyProduct }>> {
+  const data = await storefrontApiRequest(SEARCH_PRODUCTS_QUERY, { query, first });
+  return data?.data?.search?.edges || [];
+}
+
+export function formatPrice(amount: string | number, currencyCode = 'KES'): string {
+  const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+  return new Intl.NumberFormat('en-KE', {
+    style: 'currency',
+    currency: currencyCode,
+    minimumFractionDigits: 0,
+  }).format(num);
 }

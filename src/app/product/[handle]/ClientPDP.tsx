@@ -3,30 +3,46 @@
 import { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { type Product, formatPrice } from '@/lib/mock-data';
+import { ShopifyProduct, formatPrice } from '@/lib/shopify';
 import { useCart } from '@/lib/cart-context';
 import ProductCard from '@/components/ProductCard';
 import styles from './pdp.module.css';
 
 interface ClientPDPProps {
-  product: Product;
-  related: Product[];
+  product: ShopifyProduct;
+  related: ShopifyProduct[];
 }
 
 export default function ClientPDP({ product, related }: ClientPDPProps) {
-  const [selectedSize, setSelectedSize] = useState<string>('');
+  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [activeImage, setActiveImage] = useState(0);
   const { addItem } = useCart();
 
-  const discount = product.compareAtPrice
-    ? Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100)
+  const price = product.priceRange.minVariantPrice.amount;
+  const currency = product.priceRange.minVariantPrice.currencyCode;
+  const compareAtPrice = product.compareAtPriceRange?.minVariantPrice?.amount;
+
+  const discount = compareAtPrice && parseFloat(compareAtPrice) > parseFloat(price)
+    ? Math.round(((parseFloat(compareAtPrice) - parseFloat(price)) / parseFloat(compareAtPrice)) * 100)
     : 0;
 
   const handleAddToCart = () => {
-    if (selectedSize) {
-      addItem(product, selectedSize);
+    if (selectedVariantId) {
+      addItem(selectedVariantId);
     }
   };
+
+  const isNew = product.tags.includes('new-drop') || product.tags.includes('new');
+  const images = product.images.edges.map(e => e.node.url);
+  const variants = product.variants.edges.map(e => e.node);
+
+  const careGuide = [
+    'Remove laces and insoles before cleaning',
+    'Use a soft brush with mild soap and warm water',
+    'Air dry at room temperature — never use direct heat',
+    'Store in a cool, dry place away from direct sunlight',
+    'Use shoe trees to maintain shape',
+  ];
 
   return (
     <main className={styles.page}>
@@ -44,17 +60,17 @@ export default function ClientPDP({ product, related }: ClientPDPProps) {
         <div className={styles.gallery}>
           <div className={styles.mainImage}>
             <Image
-              src={product.images[activeImage] || '/placeholder.png'}
+              src={images[activeImage] || '/placeholder.png'}
               alt={product.title}
               fill
               priority
               sizes="(max-width: 768px) 100vw, 55vw"
               style={{ objectFit: 'cover' }}
             />
-            {product.isNew && <span className={styles.badge}>New</span>}
+            {isNew && <span className={styles.badge}>New</span>}
           </div>
           <div className={styles.thumbs}>
-            {product.images.map((img, i) => (
+            {images.map((img, i) => (
               <button
                 key={i}
                 className={`${styles.thumb} ${i === activeImage ? styles.thumbActive : ''}`}
@@ -75,15 +91,15 @@ export default function ClientPDP({ product, related }: ClientPDPProps) {
 
         {/* Product Info */}
         <div className={styles.info}>
-          <p className={styles.brand}>{product.brand}</p>
+          <p className={styles.brand}>{product.vendor}</p>
           <h1 className={styles.title}>{product.title}</h1>
 
           <div className={styles.priceBlock}>
-            <span className={styles.price}>{formatPrice(product.price)}</span>
-            {product.compareAtPrice && product.compareAtPrice > product.price && (
+            <span className={styles.price}>{formatPrice(price, currency)}</span>
+            {compareAtPrice && parseFloat(compareAtPrice) > parseFloat(price) && (
               <>
                 <span className={styles.comparePrice}>
-                  {formatPrice(product.compareAtPrice)}
+                  {formatPrice(compareAtPrice, currency)}
                 </span>
                 <span className={styles.discount}>−{discount}%</span>
               </>
@@ -94,19 +110,23 @@ export default function ClientPDP({ product, related }: ClientPDPProps) {
           <div className={styles.sizeSection}>
             <div className={styles.sizeHeader}>
               <h3>Select Size</h3>
-              {selectedSize && <span className={styles.selectedSize}>{selectedSize}</span>}
+              {selectedVariantId && (
+                <span className={styles.selectedSize}>
+                  {variants.find(v => v.id === selectedVariantId)?.title}
+                </span>
+              )}
             </div>
             <div className={styles.sizeGrid}>
-              {product.sizes.map(({ size, available }) => (
+              {variants.map((v) => (
                 <button
-                  key={size}
+                  key={v.id}
                   className={`${styles.sizeBtn} ${
-                    !available ? styles.sizeBtnOos : ''
-                  } ${selectedSize === size ? styles.sizeBtnActive : ''}`}
-                  disabled={!available}
-                  onClick={() => setSelectedSize(size)}
+                    !v.availableForSale ? styles.sizeBtnOos : ''
+                  } ${selectedVariantId === v.id ? styles.sizeBtnActive : ''}`}
+                  disabled={!v.availableForSale}
+                  onClick={() => setSelectedVariantId(v.id)}
                 >
-                  {size}
+                  {v.title}
                 </button>
               ))}
             </div>
@@ -115,10 +135,10 @@ export default function ClientPDP({ product, related }: ClientPDPProps) {
           {/* Add to Cart */}
           <button
             className={styles.addToCart}
-            disabled={!selectedSize}
+            disabled={!selectedVariantId}
             onClick={handleAddToCart}
           >
-            {selectedSize ? 'Add to Bag' : 'Select a Size'}
+            {selectedVariantId ? 'Add to Bag' : 'Select a Size'}
           </button>
 
           {/* Trust Signals */}
@@ -158,7 +178,7 @@ export default function ClientPDP({ product, related }: ClientPDPProps) {
           <details className={styles.details}>
             <summary>Care Guide</summary>
             <ul>
-              {product.careGuide.map((tip, i) => (
+              {careGuide.map((tip, i) => (
                 <li key={i}>{tip}</li>
               ))}
             </ul>
