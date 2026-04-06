@@ -3,52 +3,27 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCart } from '@/lib/cart-context';
-import { formatPrice } from '@/lib/mock-data';
-import { createCheckout } from '@/lib/shopify';
+import { formatPrice } from '@/lib/shopify';
 import styles from './CartDrawer.module.css';
-import { useState } from 'react';
 
 export default function CartDrawer() {
   const {
-    items,
+    cart,
     isOpen,
     closeCart,
     removeItem,
     updateQuantity,
     itemCount,
-    formattedSubtotal,
+    isLoading,
   } = useCart();
 
-  const [isCheckingOut, setIsCheckingOut] = useState(false);
-
-  const handleCheckout = async () => {
-    if (items.length === 0 || isCheckingOut) return;
-
-    setIsCheckingOut(true);
-    try {
-      // Map cart items to Shopify variant IDs
-      const checkoutItems = items.map(item => {
-        const variant = item.product.sizes.find(s => s.size === item.size);
-        if (!variant?.variantId) {
-          throw new Error(`Variant not found for size ${item.size} of ${item.product.title}`);
-        }
-        return {
-          variantId: variant.variantId,
-          quantity: item.quantity,
-        };
-      });
-
-      const checkoutUrl = await createCheckout(checkoutItems);
-      if (checkoutUrl) {
-        window.location.href = checkoutUrl;
-      }
-    } catch (error) {
-      console.error('Checkout error:', error);
-      alert('Checkout failed. Please try again or contact support.');
-    } finally {
-      setIsCheckingOut(false);
-    }
+  const handleCheckout = () => {
+    if (!cart?.checkoutUrl) return;
+    window.location.href = cart.checkoutUrl;
   };
+
+  const lines = cart?.lines?.edges || [];
+  const subtotal = cart?.cost?.subtotalAmount;
 
   return (
     <>
@@ -74,7 +49,7 @@ export default function CartDrawer() {
         </div>
 
         <div className={styles.drawerBody}>
-          {items.length === 0 ? (
+          {lines.length === 0 ? (
             <div className={styles.emptyCart}>
               <svg className={styles.emptyIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
@@ -87,46 +62,49 @@ export default function CartDrawer() {
               </Link>
             </div>
           ) : (
-            items.map(item => (
-              <div key={`${item.product.id}-${item.size}`} className={styles.cartItem}>
+            lines.map(({ node: line }) => (
+              <div key={line.id} className={styles.cartItem}>
                 <div className={styles.itemImage}>
                   <Image
-                    src={item.product.images[0]}
-                    alt={item.product.title}
+                    src={line.merchandise.product.images.edges[0]?.node.url || '/placeholder.png'}
+                    alt={line.merchandise.product.title}
                     width={80}
                     height={80}
                     style={{ objectFit: 'cover' }}
                   />
                 </div>
                 <div className={styles.itemInfo}>
-                  <span className={styles.itemName}>{item.product.title}</span>
-                  <span className={styles.itemSize}>{item.size}</span>
+                  <span className={styles.itemName}>{line.merchandise.product.title}</span>
+                  <span className={styles.itemSize}>{line.merchandise.title}</span>
                   <span className={styles.itemPrice}>
-                    {formatPrice(item.product.price)}
+                    {formatPrice(line.merchandise.price.amount, line.merchandise.price.currencyCode)}
                   </span>
                   <div className={styles.itemActions}>
                     <button
                       className={styles.qtyBtn}
                       onClick={() =>
-                        updateQuantity(item.product.id, item.size, item.quantity - 1)
+                        updateQuantity(line.id, line.quantity - 1)
                       }
                       aria-label="Decrease quantity"
+                      disabled={isLoading}
                     >
                       −
                     </button>
-                    <span className={styles.qtyDisplay}>{item.quantity}</span>
+                    <span className={styles.qtyDisplay}>{line.quantity}</span>
                     <button
                       className={styles.qtyBtn}
                       onClick={() =>
-                        updateQuantity(item.product.id, item.size, item.quantity + 1)
+                        updateQuantity(line.id, line.quantity + 1)
                       }
                       aria-label="Increase quantity"
+                      disabled={isLoading}
                     >
                       +
                     </button>
                     <button
                       className={styles.removeBtn}
-                      onClick={() => removeItem(item.product.id, item.size)}
+                      onClick={() => removeItem(line.id)}
+                      disabled={isLoading}
                     >
                       Remove
                     </button>
@@ -137,18 +115,20 @@ export default function CartDrawer() {
           )}
         </div>
 
-        {items.length > 0 && (
+        {lines.length > 0 && (
           <div className={styles.drawerFooter}>
             <div className={styles.subtotalRow}>
               <span className={styles.subtotalLabel}>Subtotal</span>
-              <span className={styles.subtotalValue}>{formattedSubtotal}</span>
+              <span className={styles.subtotalValue}>
+                {subtotal ? formatPrice(subtotal.amount, subtotal.currencyCode) : 'KES 0'}
+              </span>
             </div>
             <button 
               className={styles.checkoutBtn} 
               onClick={handleCheckout}
-              disabled={isCheckingOut}
+              disabled={isLoading || !cart?.checkoutUrl}
             >
-              {isCheckingOut ? 'Processing...' : 'Checkout'}
+              {isLoading ? 'Updating...' : 'Checkout'}
             </button>
             <p className={styles.shippingNote}>
               Shipping calculated at checkout · Free delivery over KES 20,000

@@ -1,77 +1,113 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
-import { Product, formatPrice } from '@/lib/mock-data';
-
-export interface CartItem {
-  product: Product;
-  size: string;
-  quantity: number;
-}
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import {
+  ShopifyCart,
+  getCart,
+  createCart,
+  addToCart as shopifyAddToCart,
+  updateCartLines,
+  removeFromCart as shopifyRemoveFromCart
+} from '@/lib/shopify';
 
 interface CartContextValue {
-  items: CartItem[];
+  cart: ShopifyCart | null;
   isOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
   toggleCart: () => void;
-  addItem: (product: Product, size: string) => void;
-  removeItem: (productId: string, size: string) => void;
-  updateQuantity: (productId: string, size: string, qty: number) => void;
+  addItem: (variantId: string, quantity?: number) => Promise<void>;
+  removeItem: (lineId: string) => Promise<void>;
+  updateQuantity: (lineId: string, quantity: number) => Promise<void>;
   itemCount: number;
-  subtotal: number;
-  formattedSubtotal: string;
+  isLoading: boolean;
 }
 
 const CartContext = createContext<CartContextValue | undefined>(undefined);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<ShopifyCart | null>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   const openCart = useCallback(() => setIsOpen(true), []);
   const closeCart = useCallback(() => setIsOpen(false), []);
   const toggleCart = useCallback(() => setIsOpen(v => !v), []);
 
-  const addItem = useCallback((product: Product, size: string) => {
-    setItems(prev => {
-      const existing = prev.find(i => i.product.id === product.id && i.size === size);
-      if (existing) {
-        return prev.map(i =>
-          i.product.id === product.id && i.size === size
-            ? { ...i, quantity: i.quantity + 1 }
-            : i
-        );
+  // Initialize cart from localStorage or create a new one
+  useEffect(() => {
+    async function initCart() {
+      setIsLoading(true);
+      const savedCartId = localStorage.getItem('nairobi_sole_cart_id');
+
+      if (savedCartId) {
+        const existingCart = await getCart(savedCartId);
+        if (existingCart) {
+          setCart(existingCart);
+          setIsLoading(false);
+          return;
+        }
       }
-      return [...prev, { product, size, quantity: 1 }];
-    });
-    setIsOpen(true);
+
+      // If no saved ID or cart not found, we don't create one until an item is added
+      // to avoid creating empty carts on every first visit.
+      setIsLoading(false);
+    }
+    initCart();
   }, []);
 
-  const removeItem = useCallback((productId: string, size: string) => {
-    setItems(prev => prev.filter(i => !(i.product.id === productId && i.size === size)));
-  }, []);
+  const addItem = useCallback(async (variantId: string, quantity = 1) => {
+    setIsLoading(true);
+    let currentCartId = cart?.id || localStorage.getItem('nairobi_sole_cart_id');
 
-  const updateQuantity = useCallback((productId: string, size: string, qty: number) => {
-    if (qty <= 0) {
-      removeItem(productId, size);
+    let updatedCart: ShopifyCart | null = null;
+
+    if (!currentCartId) {
+      updatedCart = await createCart([{ variantId, quantity }]);
+      if (updatedCart) {
+        localStorage.setItem('nairobi_sole_cart_id', updatedCart.id);
+      }
+    } else {
+      updatedCart = await shopifyAddToCart(currentCartId, [{ variantId, quantity }]);
+    }
+
+    if (updatedCart) {
+      setCart(updatedCart);
+      setIsOpen(true);
+    }
+    setIsLoading(false);
+  }, [cart]);
+
+  const removeItem = useCallback(async (lineId: string) => {
+    if (!cart?.id) return;
+    setIsLoading(true);
+    const updatedCart = await shopifyRemoveFromCart(cart.id, [lineId]);
+    if (updatedCart) {
+      setCart(updatedCart);
+    }
+    setIsLoading(false);
+  }, [cart]);
+
+  const updateQuantity = useCallback(async (lineId: string, quantity: number) => {
+    if (!cart?.id) return;
+    if (quantity <= 0) {
+      await removeItem(lineId);
       return;
     }
-    setItems(prev =>
-      prev.map(i =>
-        i.product.id === productId && i.size === size ? { ...i, quantity: qty } : i
-      )
-    );
-  }, [removeItem]);
+    setIsLoading(true);
+    const updatedCart = await updateCartLines(cart.id, [{ id: lineId, quantity }]);
+    if (updatedCart) {
+      setCart(updatedCart);
+    }
+    setIsLoading(false);
+  }, [cart, removeItem]);
 
-  const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
-  const subtotal = items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
-  const formattedSubtotal = formatPrice(subtotal);
+  const itemCount = cart?.totalQuantity || 0;
 
   return (
     <CartContext.Provider
       value={{
-        items,
+        cart,
         isOpen,
         openCart,
         closeCart,
@@ -80,8 +116,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         removeItem,
         updateQuantity,
         itemCount,
-        subtotal,
-        formattedSubtotal,
+        isLoading,
       }}
     >
       {children}

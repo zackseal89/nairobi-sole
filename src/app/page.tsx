@@ -1,16 +1,16 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { fetchProducts, adaptShopifyToMock } from '@/lib/shopify';
+import { fetchProducts } from '@/lib/shopify';
 import ProductCard from '@/components/ProductCard';
 import styles from './home.module.css';
 
 export default async function HomePage() {
   const shopifyProductsRaw = await fetchProducts(8); // Fetch latest 8 products
-  const products = shopifyProductsRaw.map(adaptShopifyToMock);
+  const products = shopifyProductsRaw.map(e => e.node);
   
   // Specifically filter for "New Drops" if tagged, or just use the first 4
-  const newDrops = products.filter(p => p.isNew).length > 0
-    ? products.filter(p => p.isNew).slice(0, 4)
+  const newDrops = products.filter(p => p.tags.includes('new-drop') || p.tags.includes('new')).length > 0
+    ? products.filter(p => p.tags.includes('new-drop') || p.tags.includes('new')).slice(0, 4)
     : products.slice(0, 4);
 
   return (
